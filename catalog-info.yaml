@@ -1,0 +1,26 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: direct-pythonapp
+  title: direct-pythonapp
+  description: "Python service created from Red Hat Developer Hub"
+  tags:
+    - python
+    - github
+  links:
+    - url: https://github.com/dl-rhdh-org/direct-pythonapp
+      title: Source repository
+      icon: github
+    - url: https://github.com/dl-rhdh-org/direct-pythonapp/actions
+      title: GitHub Actions
+      icon: github
+  annotations:
+    github.com/project-slug: dl-rhdh-org/direct-pythonapp
+    backstage.io/source-location: url:https://github.com/dl-rhdh-org/direct-pythonapp/tree/main/
+    backstage.io/kubernetes-namespace: rhdh-demo-apps
+    backstage.io/kubernetes-label-selector: app=direct-pythonapp
+    backstage.io/kubernetes-id: direct-pythonapp
+spec:
+  type: service
+  lifecycle: experimental
+  owner: group:default/platform-team

@@ -1,0 +1,70 @@
+
+# Runs after "Container image" completes successfully (push to main).
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   OPENSHIFT_API_URL   — e.g. https://api.my-cluster.openshift.com:6443
+#   OPENSHIFT_TOKEN     — service account or user token with deploy rights
+# Optional:
+#   OPENSHIFT_NAMESPACE — target project (if omitted, uses your token's default project)
+#
+# One-time cluster: oc new-project <project>  (or use an existing namespace)
+# Private GHCR images: add an image pull secret and link it to the default SA (see README).
+name: Deploy to OpenShift
+
+on:
+  workflow_run:
+    workflows: ["Container image"]
+    types: [completed]
+
+concurrency:
+  group: openshift-deploy-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          repository: ${{ github.event.workflow_run.head_repository.full_name }}
+
+      - name: Image reference
+        id: meta
+        shell: bash
+        env:
+          REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY_NAME: ${{ github.event.workflow_run.head_repository.name }}
+        run: |
+          echo "image=ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]'):sha-${SHA}" >> "$GITHUB_OUTPUT"
+          echo "deployment=${DEPLOY_NAME}" >> "$GITHUB_OUTPUT"
+
+      - uses: redhat-actions/openshift-tools-installer@v1
+        with:
+          oc: "4.17"
+
+      - name: Log in to OpenShift
+        uses: redhat-actions/oc-login@v1
+        with:
+          openshift_server_url: ${{ secrets.OPENSHIFT_API_URL }}
+          openshift_token: ${{ secrets.OPENSHIFT_TOKEN }}
+          insecure_skip_tls_verify: true
+          namespace: ${{ secrets.OPENSHIFT_NAMESPACE }}
+
+      - name: Apply manifests and roll out
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DEPLOYMENT: ${{ steps.meta.outputs.deployment }}
+        run: |
+          set -eux
+          oc apply -k deploy/openshift
+          oc set image "deployment/${DEPLOYMENT}" "app=${IMAGE}"
+          oc rollout status "deployment/${DEPLOYMENT}" --timeout=180s
+          echo "--- Route (hostname) ---"
+          oc get route "${DEPLOYMENT}" -o jsonpath='{.spec.host}{"\n"}'
+
